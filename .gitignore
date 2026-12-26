@@ -3,7 +3,9 @@
 *.exe~
 /dist/
 *.test
-coverage.out
+/coverage
+/cover
+/coverage.out
 /audit.log
 /results.jsonl
 .env
