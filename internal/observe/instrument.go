@@ -10,7 +10,7 @@ import (
 	"github.com/vismod/vismod/pkg/moderation"
 )
 
-// modelVersioner mirrors the optional interface the cli composition root
+// modelVersioner mirrors the optional interface internal/boot
 // type-asserts to stamp the audit ModelIdentity. It is duplicated here rather
 // than exported because the wrapper's job is to be transparent, not to own
 // the contract.

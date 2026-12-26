@@ -7,27 +7,16 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/vismod/vismod/internal/boot"
+	"github.com/vismod/vismod/internal/jobspec"
 	"github.com/vismod/vismod/internal/observe"
 	"github.com/vismod/vismod/internal/queue"
 	"github.com/vismod/vismod/pkg/moderation"
 )
-
-var videoExts = map[string]bool{
-	".mp4": true, ".mov": true, ".mkv": true, ".webm": true,
-	".avi": true, ".m4v": true, ".mpg": true, ".mpeg": true, ".ts": true,
-}
-
-func mediaTypeFor(path string) string {
-	if videoExts[strings.ToLower(filepath.Ext(path))] {
-		return "video"
-	}
-	return "image"
-}
 
 var (
 	scanWorkflows      []string
@@ -63,7 +52,7 @@ error verdict or processing failure (fail safe: an error is never allow).`,
 		queue.MaxMetadataBytes),
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		code, err := runScan(cmd.Context(), cmd.OutOrStdout(), args, scanOptionsFrom(cmd))
+		code, err := runScan(cmd.Context(), cmd.OutOrStdout(), args, overridesFrom(cmd))
 		if err != nil {
 			return err
 		}
@@ -77,22 +66,13 @@ error verdict or processing failure (fail safe: an error is never allow).`,
 	},
 }
 
-// scanOptions carries the per-invocation overrides that ride the scan
-// flags. A nil DedupThreshold inherits frames.dedup from config.
-type scanOptions struct {
-	Workflows      []string
-	DedupThreshold *int
-	// Metadata is opaque caller JSON echoed back on each envelope.
-	Metadata json.RawMessage
-}
-
-// scanOptionsFrom maps the parsed flags onto scanOptions. It is a named
+// overridesFrom maps the parsed flags onto the per-job overrides. It is a named
 // function rather than inline in RunE because RunE calls os.Exit and so
 // cannot be exercised in-process: the flag NAMES below are strings, and a
 // mistyped one compiles cleanly while silently dropping the caller's
 // override. This is the seam a test can pin.
-func scanOptionsFrom(cmd *cobra.Command) scanOptions {
-	opts := scanOptions{Workflows: scanWorkflows}
+func overridesFrom(cmd *cobra.Command) jobspec.Overrides {
+	opts := jobspec.Overrides{Workflows: scanWorkflows}
 	// Flag presence, not value: 0 is a meaningful threshold, so an unset
 	// flag has to stay nil ("inherit the config") rather than read as
 	// "dedup at Hamming distance 0".
@@ -111,69 +91,28 @@ func scanOptionsFrom(cmd *cobra.Command) scanOptions {
 // (bad config, unusable input) that never reached scanning.
 //
 // Fail safe: 2 outranks 1, and an error verdict never reports as allow.
-func runScan(ctx context.Context, out io.Writer, args []string, opts scanOptions) (int, error) {
+func runScan(ctx context.Context, out io.Writer, args []string, opts jobspec.Overrides) (int, error) {
 	log := observe.NewLogger(cfg.LogLevel)
 
 	// The extraction path is only validated when a video is actually
 	// being scanned; image-only scans don't require ffmpeg.
 	for _, path := range args {
-		if mediaTypeFor(path) == "video" {
-			if err := validateFrameBoot(cfg); err != nil {
-				return 0, fmt.Errorf("boot validation: %w", err)
+		if jobspec.MediaTypeFor(path) == "video" {
+			if err := boot.ValidateExtraction(cfg); err != nil {
+				return 0, err
 			}
 			break
 		}
 	}
-	if err := validateWorkflowSelection(cfg, opts.Workflows); err != nil {
-		return 0, err
-	}
-	if err := validateDedupThreshold(opts.DedupThreshold, cfg.Frames.Dedup.HammingThreshold); err != nil {
-		return 0, err
-	}
-
-	meta, metaErr := queue.ValidateMetadata(opts.Metadata)
-	if metaErr != nil {
-		return 0, metaErr
-	}
-
-	mod, err := buildModerator(cfg, log)
+	opts, err := opts.Validate(cfg)
 	if err != nil {
 		return 0, err
 	}
-	defer func() { _ = mod.Close() }()
-	// After buildModerator: the label declaration lives on the adapter,
-	// so this check cannot run in config.Load.
-	if err := validateProviderLabelBoot(cfg, mod); err != nil {
-		return 0, fmt.Errorf("boot validation: %w", err)
-	}
-
-	auditLog, err := openAudit(cfg)
+	stack, err := boot.Open(cfg, boot.Options{Stdout: out, Log: log})
 	if err != nil {
 		return 0, err
 	}
-	if auditLog != nil {
-		// A failed close on the audit log means the last decision may
-		// not have reached disk. Nothing can be done about it here, but
-		// it must not vanish: an audit trail that silently loses its
-		// tail is worse than one that admits the gap.
-		defer func() {
-			if err := auditLog.Close(); err != nil {
-				log.Error("closing audit log failed", "err", err)
-			}
-		}()
-	}
-
-	sink, closeSinks, err := buildSinks(cfg, out, nil, log)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = closeSinks() }()
-	fetcher, err := newFetcher(cfg)
-	if err != nil {
-		return 0, err
-	}
-	p := buildPipeline(cfg, mod, sink, auditLog, fetcher, log)
-	p.FrameSource = newFrameSource(cfg, log)
+	defer stack.Close()
 
 	exit := 0
 	for i, path := range args {
@@ -187,14 +126,14 @@ func runScan(ctx context.Context, out io.Writer, args []string, opts scanOptions
 		j := queue.Job{
 			ID: queue.JobID(fmt.Sprintf("scan-%d-%d", time.Now().UnixNano(), i)),
 			Source: moderation.Source{
-				Kind: "file", Ref: abs, MediaType: mediaTypeFor(abs),
+				Kind: "file", Ref: abs, MediaType: jobspec.MediaTypeFor(abs),
 			},
 			Workflows:      opts.Workflows,
 			DedupThreshold: opts.DedupThreshold,
-			Metadata:       meta,
+			Metadata:       opts.Metadata,
 			SubmittedAt:    time.Now().UTC(),
 		}
-		env, disp, perr := p.ProcessJob(ctx, j)
+		env, disp, perr := stack.Pipeline.ProcessJob(ctx, j)
 		if disp != queue.Ack {
 			exit = 2
 			log.Error("scan job failed", "input", path, "err", perr)
@@ -208,7 +147,7 @@ func runScan(ctx context.Context, out io.Writer, args []string, opts scanOptions
 }
 
 // registerScanFlags binds the scan flags onto cmd. Separated from init so a
-// test can build a command with the SAME registration scanOptionsFrom reads
+// test can build a command with the SAME registration overridesFrom reads
 // — a test that declared its own flag names would prove nothing about the
 // pairing that actually ships.
 func registerScanFlags(cmd *cobra.Command) {

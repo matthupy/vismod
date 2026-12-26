@@ -601,17 +601,6 @@ func TestIntakeMetadata(t *testing.T) {
 	}
 }
 
-// url sources are usable with no source.url block at all.
-func TestFetcherBootsFromDefaults(t *testing.T) {
-	f, err := newFetcher(config.Defaults())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f == nil {
-		t.Fatal("the default config must still yield a usable fetcher")
-	}
-}
-
 // gaugeValue reads a Prometheus gauge's current value.
 //
 // Uses client_golang's own testutil rather than reaching for client_model

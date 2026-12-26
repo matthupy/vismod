@@ -25,7 +25,7 @@ import (
 // be just as fatal as a direct import.
 func TestCLIHasNoEvalImports(t *testing.T) {
 	const mod = "github.com/vismod/vismod"
-	forbidden := []string{"eval", "captur", "replay", "cassette"}
+	forbidden := []string{"eval", "captur", "replay", "cassette", "moderatetest"}
 
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -47,7 +47,7 @@ func TestCLIHasNoEvalImports(t *testing.T) {
 			low := strings.ToLower(imp)
 			for _, bad := range forbidden {
 				if strings.Contains(low, bad) {
-					t.Errorf("%s imports %q: internal/cli must not reach eval/capturing/replay code, or the eval binary becomes reachable from the production image", p, imp)
+					t.Errorf("%s imports %q: internal/cli must not reach eval/capturing/replay or test-support code, or it becomes reachable from the production image", p, imp)
 				}
 			}
 			if strings.HasPrefix(imp, mod+"/") && !reached[imp] {

@@ -17,7 +17,10 @@ yields `verdict: "error"` and human review — never a silent `allow`.
 ```
 cmd/vismod/       thin main
 pkg/moderation/   public contract types (Moderator, NormalizedResult, Verdict)
-internal/cli/     cobra composition root; the only place adapters are wired.
+internal/boot/    assembles the stack scan and serve run on; the only place
+                  adapters are wired
+internal/jobspec/ per-job override rules shared by scan and POST /jobs
+internal/cli/     cobra command tree.
                   boot.go exports cli.Serve(ctx, cfg, opts...) for a caller
                   running the serve stack in-process (the eval harness)
 internal/config/  viper loader, thresholds, workflows, ConfigHash

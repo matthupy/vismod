@@ -1,6 +1,6 @@
 // Package moderate holds the adapter registry. The registry never imports
 // adapter packages; each adapter self-registers in init() and is pulled in
-// by a blank import at the composition root (internal/cli/root.go).
+// by a blank import in internal/boot/adapters.go.
 package moderate
 
 import (

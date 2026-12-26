@@ -1,7 +1,6 @@
-package cli
+package boot
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -19,19 +18,11 @@ import (
 	"github.com/vismod/vismod/pkg/moderation"
 )
 
-// buildModerator resolves the single active Moderator from config.
-//
-// M0 bootstrap only: while the registry is EMPTY (no adapter packages are
-// linked yet) and no adapter is configured, a built-in benign fake keeps
-// the skeleton runnable with no credentials or network. The moment any
-// real adapter registers (M1), this path is unreachable: an unset
-// adapter.name then fails fast listing the registered names. There is no
-// "stub" adapter in the shipped registry.
-func buildModerator(cfg config.Config, log *slog.Logger) (moderation.Moderator, error) {
-	if cfg.Adapter.Name == "" && len(moderate.Registered()) == 0 {
-		log.Warn("no adapters registered (M0 skeleton); using built-in fake moderator — NOT a real model")
-		return devFakeModerator{}, nil
-	}
+// buildModerator resolves the single active Moderator from config. An unset
+// or unknown adapter.name fails fast, listing the registered names. There
+// is deliberately no fallback model: a stand-in that scored everything
+// benign would be a silent allow (invariant 1).
+func buildModerator(cfg config.Config) (moderation.Moderator, error) {
 	return moderate.New(cfg.Adapter.Name, moderate.AdapterConfig{
 		Options: cfg.Adapter.Options,
 		Secret:  config.Secret(),
@@ -95,8 +86,8 @@ func buildPipeline(cfg config.Config, mod moderation.Moderator, sink result.Sink
 		Concurrency: cfg.Frames.Concurrency,
 		ModelID: result.ModelIdentity{
 			Adapter:      mod.Name(),
-			ModelVersion: modelVersion(mod),
-			ConfigHash:   config.ConfigHash(mod.Name(), modelVersion(mod), cfg.Thresholds),
+			ModelVersion: ModelVersion(mod),
+			ConfigHash:   config.ConfigHash(mod.Name(), ModelVersion(mod), cfg.Thresholds),
 		},
 		Log: log,
 	}
@@ -111,54 +102,22 @@ func buildPipeline(cfg config.Config, mod moderation.Moderator, sink result.Sink
 	return p
 }
 
-// validateDedupThreshold bounds a per-job dedup override against the
-// operator's configured ceiling: nil inherits the config; -1 disables;
-// 0..ceiling enables at that Hamming distance.
-//
-// The upper bound is the CONFIGURED threshold, not the dHash width. A
-// caller may tighten dedup or switch it off, never loosen it: any pair of
-// 64-bit dHashes is within distance 64, so a wide-open override would
-// collapse an entire video into its first frame and let that one frame
-// decide the verdict. The pipeline re-clamps at execution.
-func validateDedupThreshold(v *int, ceiling int) error {
-	if v == nil {
-		return nil
-	}
-	if *v < -1 || *v > ceiling {
-		return fmt.Errorf("dedup_threshold must be -1 (disable) or 0..%d (frames.dedup.hamming_threshold), got %d", ceiling, *v)
-	}
-	return nil
-}
-
-// validateWorkflowSelection checks a per-job workflow selection against
-// the configured (and guardrail-validated) workflow set.
-func validateWorkflowSelection(cfg config.Config, names []string) error {
-	for _, name := range names {
-		if _, ok := cfg.FFmpeg.Workflows[name]; !ok {
-			known := make([]string, 0, len(cfg.FFmpeg.Workflows))
-			for k := range cfg.FFmpeg.Workflows {
-				known = append(known, k)
-			}
-			sort.Strings(known)
-			return fmt.Errorf("unknown workflow %q (configured: %v)", name, known)
-		}
-	}
-	return nil
-}
-
 // newFrameSource builds the FFmpeg frame source (direct ffmpeg/ffprobe
 // via os/exec, workflow-driven).
 func newFrameSource(cfg config.Config, log *slog.Logger) frames.FrameSource {
 	return frames.NewFFmpegSource(cfg.FFmpeg, log)
 }
 
-// validateFrameBoot is the §F.2 boot validation for the extraction path:
+// ValidateExtraction is the §F.2 boot validation for the extraction path:
 // binaries present + every workflow passes the security guardrails.
-func validateFrameBoot(cfg config.Config) error {
+func ValidateExtraction(cfg config.Config) error {
 	if err := frames.ValidateBinaries(cfg.FFmpeg); err != nil {
-		return err
+		return fmt.Errorf("boot validation: %w", err)
 	}
-	return frames.ValidateAll(cfg.FFmpeg)
+	if err := frames.ValidateAll(cfg.FFmpeg); err != nil {
+		return fmt.Errorf("boot validation: %w", err)
+	}
+	return nil
 }
 
 // providerLabeler lets an adapter declare the provider labels it can emit,
@@ -175,8 +134,7 @@ type providerLabeler interface{ ProviderLabels() []string }
 // model taxonomy bump, therefore disarms a hazard with nothing logged and
 // nothing failing. config.Load cannot check this: Load runs BEFORE the
 // adapter exists (buildModerator builds the Moderator from the loaded
-// config), so the check belongs here, after buildModerator, alongside
-// validateFrameBoot.
+// config), so the check belongs here, after buildModerator.
 //
 // The check is on key presence, NOT value: an entry with both fields nil is
 // a valid "deliberately unarmed", which is a decision the operator wrote
@@ -210,20 +168,21 @@ func validateProviderLabelBoot(cfg config.Config, mod moderation.Moderator) erro
 		mod.Name(), missing)
 }
 
-// modelVersioner lets adapters expose their pinned API/model version for
+// ModelVersioner lets adapters expose their pinned API/model version for
 // the audit ModelIdentity without widening the public Moderator interface.
-type modelVersioner interface{ ModelVersion() string }
+type ModelVersioner interface{ ModelVersion() string }
 
-// unversionedModel is what ModelIdentity records when nothing in the chain
-// declares a version. boot.go's decorator guard names it in the error it
+// UnversionedModel is what ModelIdentity records when nothing in the chain
+// declares a version. serve's decorator guard names it in the error it
 // refuses to boot with, so the two must not drift apart.
-const unversionedModel = "unversioned"
+const UnversionedModel = "unversioned"
 
-func modelVersion(m moderation.Moderator) string {
-	if v, ok := m.(modelVersioner); ok {
+// ModelVersion is the version ModelIdentity records for m.
+func ModelVersion(m moderation.Moderator) string {
+	if v, ok := m.(ModelVersioner); ok {
 		return v.ModelVersion()
 	}
-	return unversionedModel
+	return UnversionedModel
 }
 
 func openAudit(cfg config.Config) (*audit.Log, error) {
@@ -236,43 +195,3 @@ func openAudit(cfg config.Config) (*audit.Log, error) {
 	}
 	return l, nil
 }
-
-// devFakeModerator is the M0-only bootstrap model: deterministic, benign,
-// image-only. It is NOT registered in the adapter registry and becomes
-// unreachable once real adapters exist.
-type devFakeModerator struct{}
-
-func (devFakeModerator) Name() string { return "dev-fake" }
-
-func (devFakeModerator) ModelVersion() string { return "m0-skeleton" }
-
-func (devFakeModerator) Capabilities() moderation.Caps {
-	return moderation.Caps{
-		SupportsVideo: false,
-		MaxImageBytes: 32 << 20,
-		Categories: []moderation.Category{
-			moderation.CategorySexual, moderation.CategoryViolence,
-			moderation.CategoryHate, moderation.CategorySelfHarm,
-		},
-	}
-}
-
-func (devFakeModerator) AnalyzeImage(_ context.Context, _ moderation.Image) (moderation.NormalizedResult, error) {
-	score := func(v float64) *float64 { return &v }
-	return moderation.NormalizedResult{
-		Provider: "dev-fake",
-		Frames: []moderation.FrameResult{{
-			Status: moderation.FrameOK,
-			Categories: []moderation.CategoryResult{
-				{Category: moderation.CategorySexual, ProviderLabel: "fake/sexual", Score: score(0.01), ScoreOrigin: moderation.OriginProbability},
-				{Category: moderation.CategoryViolence, ProviderLabel: "fake/violence", Score: score(0.02), ScoreOrigin: moderation.OriginProbability},
-				{Category: moderation.CategoryHate, ProviderLabel: "fake/hate", Score: score(0.0), ScoreOrigin: moderation.OriginProbability},
-				{Category: moderation.CategorySelfHarm, ProviderLabel: "fake/self_harm", Score: score(0.0), ScoreOrigin: moderation.OriginProbability},
-			},
-		}},
-	}, nil
-}
-
-func (devFakeModerator) Close() error { return nil }
-
-var _ moderation.Moderator = devFakeModerator{}

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,66 +13,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/vismod/vismod/internal/config"
-	"github.com/vismod/vismod/internal/moderate"
+	"github.com/vismod/vismod/internal/jobspec"
 	"github.com/vismod/vismod/internal/queue"
 	"github.com/vismod/vismod/pkg/moderation"
 )
-
-// scriptedModerator is a registered adapter whose verdict is decided by the
-// CONTENT of the input file, so one registration covers allow, block and
-// provider-failure inputs in the same scan — which is what the exit-code
-// precedence rules need (2 outranks 1 outranks 0).
-type scriptedModerator struct{}
-
-func (scriptedModerator) Name() string         { return "cli-test" }
-func (scriptedModerator) ModelVersion() string { return "cli-test-v1" }
-func (scriptedModerator) Close() error         { return nil }
-
-func (scriptedModerator) Capabilities() moderation.Caps {
-	return moderation.Caps{
-		MaxImageBytes: 32 << 20,
-		Categories:    []moderation.Category{moderation.CategoryViolence},
-	}
-}
-
-func (scriptedModerator) AnalyzeImage(_ context.Context, img moderation.Image) (moderation.NormalizedResult, error) {
-	body := string(img.Bytes)
-	if strings.HasPrefix(body, "ERROR") {
-		return moderation.NormalizedResult{}, errors.New("scripted provider failure")
-	}
-	score := 0.01
-	if strings.HasPrefix(body, "BLOCK") {
-		score = 0.99 // above the 0.8 default block_at
-	}
-	return moderation.NormalizedResult{
-		Provider: "cli-test",
-		Frames: []moderation.FrameResult{{
-			Status: moderation.FrameOK,
-			Categories: []moderation.CategoryResult{{
-				Category:      moderation.CategoryViolence,
-				ProviderLabel: "cli-test/violence",
-				Score:         &score,
-				ScoreOrigin:   moderation.OriginProbability,
-			}},
-		}},
-	}, nil
-}
-
-func init() {
-	moderate.Register("cli-test", func(moderate.AdapterConfig) (moderation.Moderator, error) {
-		return scriptedModerator{}, nil
-	})
-}
-
-// scanConfig is a credential-free scan setup: the scripted adapter, audit
-// off, stdout sink. Callers enable audit or change the adapter as needed.
-func scanConfig() config.Config {
-	c := config.Defaults()
-	c.Adapter = config.AdapterSection{Name: "cli-test"}
-	c.Audit = config.AuditConfig{Enabled: false}
-	c.LogLevel = "error"
-	return c
-}
 
 // withConfig installs cfg for the duration of a test. runScan and runServe
 // read the package-level config the cobra PersistentPreRunE fills in, so a
@@ -85,22 +28,10 @@ func withConfig(t *testing.T, c config.Config) {
 	t.Cleanup(func() { cfg = prev })
 }
 
-// writeInput creates an input file whose first bytes drive the scripted
-// adapter's verdict. The extension decides image vs video, so keep it .jpg
-// to stay off the ffmpeg path.
-func writeInput(t *testing.T, name, body string) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), name)
-	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-		t.Fatalf("write input: %v", err)
-	}
-	return p
-}
-
 func scan(t *testing.T, args ...string) (int, string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	code, err := runScan(t.Context(), &out, args, scanOptions{})
+	code, err := runScan(t.Context(), &out, args, jobspec.Overrides{})
 	return code, out.String(), err
 }
 
@@ -191,7 +122,7 @@ func TestRunScanErrorOutranksFlag(t *testing.T) {
 	} {
 		withConfig(t, scanConfig())
 		var out bytes.Buffer
-		code, err := runScan(t.Context(), &out, order, scanOptions{})
+		code, err := runScan(t.Context(), &out, order, jobspec.Overrides{})
 		if err != nil {
 			t.Fatalf("runScan: %v", err)
 		}
@@ -216,7 +147,7 @@ func TestRunScanScansEveryInputAfterAFailure(t *testing.T) {
 	withConfig(t, scanConfig())
 
 	var out bytes.Buffer
-	code, err := runScan(t.Context(), &out, []string{write("boom.jpg", "ERROR"), write("a.jpg", "OK"), write("b.jpg", "OK")}, scanOptions{})
+	code, err := runScan(t.Context(), &out, []string{write("boom.jpg", "ERROR"), write("a.jpg", "OK"), write("b.jpg", "OK")}, jobspec.Overrides{})
 	if err != nil {
 		t.Fatalf("runScan: %v", err)
 	}
@@ -243,7 +174,7 @@ func TestRunScanRejectsUnknownWorkflow(t *testing.T) {
 	withConfig(t, scanConfig())
 	var out bytes.Buffer
 	_, err := runScan(t.Context(), &out, []string{writeInput(t, "a.jpg", "OK")},
-		scanOptions{Workflows: []string{"no-such-workflow"}})
+		jobspec.Overrides{Workflows: []string{"no-such-workflow"}})
 	if err == nil {
 		t.Fatal("an unknown workflow must be refused before scanning")
 	}
@@ -254,7 +185,7 @@ func TestRunScanRejectsOutOfRangeDedupOverride(t *testing.T) {
 	bad := 65
 	var out bytes.Buffer
 	_, err := runScan(t.Context(), &out, []string{writeInput(t, "a.jpg", "OK")},
-		scanOptions{DedupThreshold: &bad})
+		jobspec.Overrides{DedupThreshold: &bad})
 	if err == nil {
 		t.Fatal("a dedup threshold above 64 must be refused before scanning")
 	}
@@ -291,7 +222,7 @@ func TestRunScanWritesAuditRecords(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if _, err := runScan(t.Context(), &out, inputs, scanOptions{}); err != nil {
+	if _, err := runScan(t.Context(), &out, inputs, jobspec.Overrides{}); err != nil {
 		t.Fatalf("runScan: %v", err)
 	}
 
@@ -357,7 +288,7 @@ func TestScanRejectsInvalidMetadata(t *testing.T) {
 		"oversize": `{"k":"` + strings.Repeat("a", queue.MaxMetadataBytes) + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			opts := scanOptions{Metadata: json.RawMessage(meta)}
+			opts := jobspec.Overrides{Metadata: json.RawMessage(meta)}
 			code, err := runScan(context.Background(), io.Discard, []string{"nonexistent.png"}, opts)
 			if err == nil {
 				t.Fatalf("invalid metadata must be a setup error, got code=%d", code)
@@ -372,7 +303,7 @@ func TestScanRejectsInvalidMetadata(t *testing.T) {
 // The flag-to-options mapping is a string-keyed lookup: Changed("metadata")
 // with a mistyped name compiles cleanly and silently drops the caller's
 // metadata. RunE itself calls os.Exit and cannot be run in-process, so this
-// pins the pairing at the seam scanOptionsFrom exposes.
+// pins the pairing at the seam overridesFrom exposes.
 func TestScanOptionsFromFlags(t *testing.T) {
 	// The flag vars are package-level (cobra binds them at init), so a test
 	// that parses flags must put them back.
@@ -392,7 +323,7 @@ func TestScanOptionsFromFlags(t *testing.T) {
 	}
 
 	t.Run("set flags reach the options", func(t *testing.T) {
-		opts := scanOptionsFrom(newCmd(t,
+		opts := overridesFrom(newCmd(t,
 			"--metadata", `{"ticket":"T-1"}`,
 			"--dedup-threshold", "8",
 			"--workflow", "keyframe"))
@@ -412,7 +343,7 @@ func TestScanOptionsFromFlags(t *testing.T) {
 	// than read as "dedup at Hamming distance 0", and unset metadata must
 	// stay nil so the envelope omits the field entirely.
 	t.Run("unset flags stay nil", func(t *testing.T) {
-		opts := scanOptionsFrom(newCmd(t))
+		opts := overridesFrom(newCmd(t))
 
 		if opts.Metadata != nil {
 			t.Errorf("unset --metadata must stay nil, got %q", opts.Metadata)
@@ -426,7 +357,7 @@ func TestScanOptionsFromFlags(t *testing.T) {
 	// but ValidateMetadata treats empty as absent, so it must not become a
 	// setup error.
 	t.Run("empty --metadata is not an error", func(t *testing.T) {
-		opts := scanOptionsFrom(newCmd(t, "--metadata", ""))
+		opts := overridesFrom(newCmd(t, "--metadata", ""))
 		if _, err := queue.ValidateMetadata(opts.Metadata); err != nil {
 			t.Errorf("an empty --metadata must validate as absent, got %v", err)
 		}

@@ -179,7 +179,7 @@ func (m *Moderator) ModelVersion() string { return m.opts.ModelVersion }
 func (m *Moderator) Close() error { return nil }
 
 // ProviderLabels declares every label this adapter can emit, so the boot
-// step in internal/cli can refuse to start when one of them has no key
+// step in internal/boot can refuse to start when one of them has no key
 // under provider_thresholds.labels. In override mode an unconfigured label
 // has no boundaries at all and can never flag or block, so a typo would
 // otherwise disarm a hazard silently.

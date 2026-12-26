@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/vismod/vismod/internal/boot"
 	"github.com/vismod/vismod/internal/config"
 	"github.com/vismod/vismod/pkg/moderation"
 )
@@ -129,15 +130,15 @@ func applyModeratorDecorator(mod moderation.Moderator, fn func(moderation.Modera
 	if fn == nil {
 		return nil, fmt.Errorf("moderator decorator: the hook is nil")
 	}
-	_, wasVersioned := mod.(modelVersioner)
+	_, wasVersioned := mod.(boot.ModelVersioner)
 	_, wasVideo := mod.(moderation.VideoModerator)
 
 	wrapped := fn(mod)
 	if isNilModerator(wrapped) {
 		return nil, fmt.Errorf("moderator decorator: the hook returned nil, leaving nothing to score the jobs this worker would accept")
 	}
-	if _, ok := wrapped.(modelVersioner); wasVersioned && !ok {
-		return nil, fmt.Errorf("moderator decorator: the hook dropped ModelVersion(); every envelope and audit record would stamp model_version %q and hash the config over that string", unversionedModel)
+	if _, ok := wrapped.(boot.ModelVersioner); wasVersioned && !ok {
+		return nil, fmt.Errorf("moderator decorator: the hook dropped ModelVersion(); every envelope and audit record would stamp model_version %q and hash the config over that string", boot.UnversionedModel)
 	}
 	if _, ok := wrapped.(moderation.VideoModerator); wasVideo && !ok {
 		return nil, fmt.Errorf("moderator decorator: the hook dropped AnalyzeVideo(); video jobs would fall back to frame extraction against a provider that analyzes video natively")
@@ -149,7 +150,7 @@ func applyModeratorDecorator(mod moderation.Moderator, fn func(moderation.Modera
 // typed-nil case a plain `m == nil` misses: a hook returning a nil *T hands
 // back a non-nil interface holding a nil pointer, so the guard above would
 // pass and the worker would panic on the first job it had already accepted.
-// wire.go's newFetcher guards the same trap for fetch.New; there the source
+// internal/boot's newFetcher guards the same trap for fetch.New; there the source
 // is a constructor this repo controls, so an untyped-nil check is enough.
 // Here the source is caller code, so the check has to look through the
 // interface.

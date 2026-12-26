@@ -1,6 +1,6 @@
-// Package cli is the cobra composition root. Adapters self-register via
-// init(); the blank imports below are the ONLY place adapter packages are
-// pulled in (the registry itself never imports them).
+// Package cli is the cobra command tree: flags, config loading, exit codes.
+// It holds no assembly of its own — internal/boot builds the stack a command
+// runs on, and internal/serve owns the long-running worker.
 package cli
 
 import (
@@ -10,12 +10,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/vismod/vismod/internal/config"
-	// Adapter self-registration: blank imports pull each adapter's init()
-	// into the binary. This is the ONLY coupling point.
-	_ "github.com/vismod/vismod/internal/moderate/adapters/google"
-	_ "github.com/vismod/vismod/internal/moderate/adapters/hive"
-	_ "github.com/vismod/vismod/internal/moderate/adapters/microsoft"
-	_ "github.com/vismod/vismod/internal/moderate/adapters/shieldgemma"
 )
 
 var (

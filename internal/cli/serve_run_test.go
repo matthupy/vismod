@@ -99,7 +99,7 @@ func TestNewServerCloseIsSafe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newServer: %v", err)
 	}
-	if s.auditLog == nil {
+	if s.stack.Pipeline.Audit == nil {
 		t.Fatal("audit.enabled=true produced no log")
 	}
 	s.close()

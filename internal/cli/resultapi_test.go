@@ -979,7 +979,7 @@ func TestPostJobsAndBootOrderUnchangedByResultAPI(t *testing.T) {
 		t.Fatalf("newServer with the read side enabled: %v", err)
 	}
 	defer s.close()
-	if s.results == nil || s.queue == nil || s.pipeline == nil || s.tracker == nil {
+	if s.results == nil || s.queue == nil || s.stack == nil || s.tracker == nil {
 		t.Fatal("enabling the read side changed what boot produces")
 	}
 	stop := runServer(t, s)

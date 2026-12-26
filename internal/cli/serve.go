@@ -17,11 +17,11 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/spf13/cobra"
 
-	"github.com/vismod/vismod/internal/audit"
+	"github.com/vismod/vismod/internal/boot"
 	"github.com/vismod/vismod/internal/config"
 	"github.com/vismod/vismod/internal/fetch"
+	"github.com/vismod/vismod/internal/jobspec"
 	"github.com/vismod/vismod/internal/observe"
-	"github.com/vismod/vismod/internal/pipeline"
 	"github.com/vismod/vismod/internal/queue"
 	"github.com/vismod/vismod/internal/ui"
 	"github.com/vismod/vismod/pkg/moderation"
@@ -54,23 +54,19 @@ func init() { rootCmd.AddCommand(serveCmd) }
 // only be tested end to end, and then only by the one path that happens
 // to boot cleanly.
 type server struct {
-	cfg      config.Config
-	log      *slog.Logger
-	metrics  *observe.Metrics
-	bp       *observe.Backpressure
-	health   *observe.Health
-	mod      moderation.Moderator
-	pipeline *pipeline.Pipeline
-	queue    queue.Queue
-	tracker  *observe.JobTracker
-	sw       *intakeSwitch
+	cfg     config.Config
+	log     *slog.Logger
+	metrics *observe.Metrics
+	bp      *observe.Backpressure
+	health  *observe.Health
+	stack   *boot.Stack
+	queue   queue.Queue
+	tracker *observe.JobTracker
+	sw      *intakeSwitch
 	// results is the read side's store, or nil when
 	// intake.result_api.enabled is false. Nil is the disabled state
 	// itself: no store is allocated for verdicts nobody can read.
 	results *resultStore
-
-	auditLog   *audit.Log
-	closeSinks func() error
 }
 
 // newServer performs all of boot: validation, adapter construction, sinks,
@@ -93,71 +89,22 @@ func newServer(cfg config.Config, opts ...ServerOption) (*server, error) {
 
 	// Fail fast (§F.2): ffmpeg/ffprobe present, every workflow passes the
 	// guardrails, and the selected adapter's credentials resolve.
-	if err := validateFrameBoot(cfg); err != nil {
-		return nil, fmt.Errorf("boot validation: %w", err)
-	}
-	mod, err := buildModerator(cfg, log)
-	if err != nil {
+	if err := boot.ValidateExtraction(cfg); err != nil {
 		return nil, err
 	}
-	// After buildModerator: the declaration lives on the adapter, so this
-	// cannot run in config.Load. Before instrumentation AND before any
-	// caller-supplied decorator: the instrumentation wrapper forwards
-	// ModelVersion() but NOT ProviderLabels(), and a decorator is free to
-	// forward neither, so asserting it here keeps the check independent of
-	// what a wrapper happens to forward. A boot check that reads an optional
-	// interface off a wrapper is a check that silently stops checking.
-	if err := validateProviderLabelBoot(cfg, mod); err != nil {
-		_ = mod.Close()
-		return nil, fmt.Errorf("boot validation: %w", err)
-	}
-	// The in-process seam, applied to the adapter itself so a wrapper sees
-	// every call the pipeline makes, and applied before instrumentation so
-	// the metrics still measure what actually ran.
+	bootOpts := boot.Options{Stdout: os.Stdout, Log: log, Metrics: metrics}
 	if o.decoratorSet {
-		decorated, derr := applyModeratorDecorator(mod, o.decorateModerator)
-		if derr != nil {
-			_ = mod.Close()
-			return nil, derr
+		bootOpts.Decorate = func(m moderation.Moderator) (moderation.Moderator, error) {
+			return applyModeratorDecorator(m, o.decorateModerator)
 		}
-		mod = decorated
 	}
-	mod = observe.InstrumentModerator(mod, metrics)
-
-	auditLog, err := openAudit(cfg)
+	stack, err := boot.Open(cfg, bootOpts)
 	if err != nil {
-		_ = mod.Close()
 		return nil, err
 	}
-
-	sink, closeSinks, err := buildSinks(cfg, os.Stdout, metrics, log)
-	if err != nil {
-		_ = mod.Close()
-		if auditLog != nil {
-			_ = auditLog.Close()
-		}
-		return nil, err
-	}
-	fetcher, err := newFetcher(cfg)
-	if err != nil {
-		_ = mod.Close()
-		if auditLog != nil {
-			_ = auditLog.Close()
-		}
-		_ = closeSinks()
-		return nil, err
-	}
-	p := buildPipeline(cfg, mod, sink, auditLog, fetcher, log)
-	p.FrameSource = newFrameSource(cfg, log)
-	p.OnFetch = fetchRecorder(metrics)
-
 	q, err := newQueue(cfg, log)
 	if err != nil {
-		_ = mod.Close()
-		if auditLog != nil {
-			_ = auditLog.Close()
-		}
-		_ = closeSinks()
+		stack.Close()
 		return nil, err
 	}
 	if cfg.Queue.Driver == "memory" {
@@ -184,30 +131,15 @@ func newServer(cfg config.Config, opts ...ServerOption) (*server, error) {
 
 	return &server{
 		cfg: cfg, log: log, metrics: metrics, bp: bp, health: health,
-		mod: mod, pipeline: p, queue: q,
+		stack: stack, queue: q,
 		tracker: observe.NewJobTracker(200), sw: &intakeSwitch{},
-		results:  results,
-		auditLog: auditLog, closeSinks: closeSinks,
+		results: results,
 	}, nil
 }
 
-// close releases everything newServer opened. Ordering mirrors the
-// original defers: sinks and the audit log are the two that can lose the
-// tail of the record, so their failures are logged rather than swallowed.
-func (s *server) close() {
-	_ = s.mod.Close()
-	if s.auditLog != nil {
-		// A failed close on the audit log means the last decision may not
-		// have reached disk, and an audit trail that silently loses its
-		// tail is worse than one that admits the gap.
-		if err := s.auditLog.Close(); err != nil {
-			s.log.Error("closing audit log failed", "err", err)
-		}
-	}
-	if err := s.closeSinks(); err != nil {
-		s.log.Error("closing result sinks failed", "err", err)
-	}
-}
+// close releases everything newServer opened except the queue, which run
+// drains and closes itself so that it can report a drain failure.
+func (s *server) close() { s.stack.Close() }
 
 // runServe boots the worker and runs it until a signal arrives.
 func runServe(parent context.Context) error {
@@ -231,7 +163,7 @@ func runServe(parent context.Context) error {
 // silently accepted, because jobs left in flight at exit were accepted and
 // never answered.
 func (s *server) run(ctx context.Context) error {
-	cfg, log, metrics, p, q := s.cfg, s.log, s.metrics, s.pipeline, s.queue
+	cfg, log, metrics, p, q := s.cfg, s.log, s.metrics, s.stack.Pipeline, s.queue
 	bp, tracker, results := s.bp, s.tracker, s.results
 
 	// Worker handler: pipeline + backpressure + metrics + UI job feed.
@@ -328,7 +260,7 @@ func (s *server) run(ctx context.Context) error {
 	}
 
 	log.Info("vismod serve started",
-		"adapter", s.mod.Name(), "queue_driver", cfg.Queue.Driver,
+		"adapter", s.stack.Moderator.Name(), "queue_driver", cfg.Queue.Driver,
 		"workers", cfg.Queue.Workers, "metrics_addr", cfg.MetricsAddr,
 		"intake_addr", cfg.IntakeAddr)
 
@@ -378,6 +310,7 @@ func newQueue(cfg config.Config, log *slog.Logger) (queue.Queue, error) {
 		pctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := q.Ping(pctx); err != nil {
+			_ = rdb.Close()
 			return nil, fmt.Errorf("queue.driver=redis: cannot reach %s: %w", cfg.Queue.Redis.Addr, err)
 		}
 		return q, nil
@@ -563,19 +496,15 @@ func serveIntake(cfg config.Config, q queue.Queue, bp *observe.Backpressure, sw 
 			if req.Kind == "url" {
 				ref, _ = fetch.Redact(ref)
 			}
-			req.MediaType = mediaTypeFor(ref)
+			req.MediaType = jobspec.MediaTypeFor(ref)
 		}
-		if err := validateWorkflowSelection(cfg, req.Workflows); err != nil {
+		overrides, err := jobspec.Overrides{
+			Workflows:      req.Workflows,
+			DedupThreshold: req.DedupThreshold,
+			Metadata:       req.Metadata,
+		}.Validate(cfg)
+		if err != nil {
 			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		if err := validateDedupThreshold(req.DedupThreshold, cfg.Frames.Dedup.HammingThreshold); err != nil {
-			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		meta, metaErr := queue.ValidateMetadata(req.Metadata)
-		if metaErr != nil {
-			http.Error(w, "bad request: "+metaErr.Error(), http.StatusBadRequest)
 			return
 		}
 		ref := req.Ref
@@ -590,9 +519,9 @@ func serveIntake(cfg config.Config, q queue.Queue, bp *observe.Backpressure, sw 
 		j := queue.Job{
 			ID:             queue.JobID(fmt.Sprintf("job-%d", time.Now().UnixNano())),
 			Source:         moderation.Source{Kind: req.Kind, Ref: ref, MediaType: req.MediaType},
-			Workflows:      req.Workflows,
-			DedupThreshold: req.DedupThreshold,
-			Metadata:       meta,
+			Workflows:      overrides.Workflows,
+			DedupThreshold: overrides.DedupThreshold,
+			Metadata:       overrides.Metadata,
 			SubmittedAt:    time.Now().UTC(),
 		}
 		id, err := q.Enqueue(r.Context(), j)

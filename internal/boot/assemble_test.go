@@ -1,4 +1,4 @@
-package cli
+package boot
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/vismod/vismod/internal/config"
+	"github.com/vismod/vismod/internal/moderate/moderatetest"
 	"github.com/vismod/vismod/internal/observe"
 	"github.com/vismod/vismod/pkg/moderation"
 )
@@ -21,8 +22,8 @@ func TestBuildPipelineStampsModelVersionUnderServeWiring(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{Thresholds: config.Thresholds{}}
 
-	direct := buildPipeline(cfg, devFakeModerator{}, nil, nil, nil, log)
-	instrumented := buildPipeline(cfg, observe.InstrumentModerator(devFakeModerator{}, observe.NewMetrics()), nil, nil, nil, log)
+	direct := buildPipeline(cfg, moderatetest.Scripted{}, nil, nil, nil, log)
+	instrumented := buildPipeline(cfg, observe.InstrumentModerator(moderatetest.Scripted{}, observe.NewMetrics()), nil, nil, nil, log)
 
 	if instrumented.ModelID.ModelVersion != direct.ModelID.ModelVersion {
 		t.Errorf("instrumenting changed model_version: %q under serve vs %q under scan",
@@ -128,7 +129,7 @@ func TestValidateProviderLabelBoot(t *testing.T) {
 
 	t.Run("adapter that declares nothing is unaffected", func(t *testing.T) {
 		cfg := config.Config{}
-		if err := validateProviderLabelBoot(cfg, devFakeModerator{}); err != nil {
+		if err := validateProviderLabelBoot(cfg, moderatetest.Scripted{}); err != nil {
 			t.Fatalf("an adapter with no declaration must not be blocked: %v", err)
 		}
 	})
