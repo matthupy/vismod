@@ -24,7 +24,7 @@ const (
 	Version = "cli-test-v1"
 )
 
-// Scripted is an adapter, registered as Name,  whose verdict is decided by the
+// Scripted is an adapter, registered as Name, whose verdict is decided by the
 // CONTENT of the input file, so one registration covers allow, block and
 // provider-failure inputs in the same scan — which is what the exit-code
 // precedence rules need (2 outranks 1 outranks 0).

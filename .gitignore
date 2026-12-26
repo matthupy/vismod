@@ -5,7 +5,7 @@
 *.test
 /coverage
 /cover
-/coverage.out
+coverage.out
 /audit.log
 /results.jsonl
 .env

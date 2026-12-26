@@ -255,9 +255,9 @@ import needs justification.
   presigned URL's query string. That was a real bug in `serve.go`'s
   worker handler (the operator-UI job feed); `internal/serve/serve_test.go` guards
   it.
-- **`fetch.New` returns a typed nil when `allow_hosts` is empty, and
-  `boot.newFetcher` must convert it to an untyped nil.** Returning the
-  `*fetch.Fetcher` nil directly gives `pipeline.Fetcher` a non-nil
+- **`boot.newFetcher` must never pass on a typed nil `*fetch.Fetcher`.**
+  `fetch.New` does not return one today (an empty `allow_hosts` permits any
+  public host), but if it ever did, returning it directly would give `pipeline.Fetcher` a non-nil
   interface holding a nil pointer, so the `p.Fetcher == nil` guard is
   false and a url job panics instead of producing `verdict:"error"`.
   `assemble.go` has an explicit `if f == nil { return nil, nil }` for this;

@@ -63,6 +63,12 @@ func (o Overrides) Validate(cfg config.Config) (Overrides, error) {
 	return o, nil
 }
 
+// Apply puts validated overrides on j. Both submission paths go through it,
+// so a new override cannot be accepted by one and then silently dropped.
+func (o Overrides) Apply(j *queue.Job) {
+	j.Workflows, j.DedupThreshold, j.Metadata = o.Workflows, o.DedupThreshold, o.Metadata
+}
+
 // validateDedupThreshold bounds a per-job dedup override against the
 // operator's configured ceiling: nil inherits the config; -1 disables;
 // 0..ceiling enables at that Hamming distance.

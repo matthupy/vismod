@@ -33,6 +33,11 @@ was registered, which stops being unreachable once boot is importable.
 `govulncheck` reports advisories in grpc v1.83.0 and the Go 1.26.6 standard
 library. They are on `main` too and are not addressed here.
 
+PR #79 merges without conflicts but needs one follow-up: its
+`TestCSVMediaTypeInferenceMatchesIntake` reads `videoExts` out of
+`internal/cli/scan.go`, and that table is now in `internal/jobspec`. It can
+call `jobspec.MediaTypeFor` instead.
+
 ## Previous iteration: the in-process boot seam
 
 Paths below are updated for the move to `internal/serve`.
@@ -218,10 +223,10 @@ are NOT comparable with envelopes written after it, even from an identical
 model and threshold set.
 
 The boot-time label completeness check landed as
-`cli.validateProviderLabelBoot`, run after `buildModerator` in both `scan`
+`boot.validateProviderLabelBoot`, run after `buildModerator` in both `scan`
 and `serve` (it cannot live in `config.Load`, which runs before the
 adapter exists). The adapter declares its labels via an optional
-`ProviderLabels() []string`, type-asserted like `modelVersioner`.
+`ProviderLabels() []string`, type-asserted like `ModelVersioner`.
 
 Latest: the Docker image was actually built and run (2026-07-31, engine
 29.5.3, linux/amd64), settling the oldest UNVERIFIED entry. Image

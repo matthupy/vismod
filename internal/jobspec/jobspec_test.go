@@ -2,10 +2,12 @@ package jobspec
 
 import (
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/vismod/vismod/internal/config"
+	"github.com/vismod/vismod/internal/queue"
 )
 
 // TestMediaTypeFor decides whether a job goes through frame extraction at
@@ -130,5 +132,17 @@ func TestOverridesValidate(t *testing.T) {
 	}
 	if len(got.Workflows) != 1 || got.Workflows[0] != "keyframe" || got.DedupThreshold == nil || *got.DedupThreshold != -1 {
 		t.Errorf("overrides changed in validation: %+v", got)
+	}
+
+	// Compared through reflection so that an override added later without a
+	// matching line in Apply fails here.
+	var j queue.Job
+	got.Apply(&j)
+	want, job := reflect.ValueOf(got), reflect.ValueOf(j)
+	for i := range want.NumField() {
+		name := want.Type().Field(i).Name
+		if !reflect.DeepEqual(job.FieldByName(name).Interface(), want.Field(i).Interface()) {
+			t.Errorf("Apply dropped %s", name)
+		}
 	}
 }

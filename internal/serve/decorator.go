@@ -27,15 +27,14 @@ type serverOptions struct {
 }
 
 // WithModeratorDecorator lets a caller that builds the server IN-PROCESS
-// wrap the Moderator buildModerator returned, before instrumentation and
+// wrap the Moderator internal/boot built, before instrumentation and
 // before the pipeline is built around it.
 //
 // The hook type is deliberately GENERIC. This package is linked into the
 // shipped binary, so naming a concrete wrapper here would make tooling that
 // has no business in production reachable from it. All this package knows is
-// that a caller may wrap what buildModerator returned. It wraps the single
-// Moderator; it never permits
-// a second one (invariant 8), and it is not a route for configuration or
+// that a caller may wrap what boot built. It wraps the single Moderator; it
+// never permits a second one (invariant 8), and it is not a route for configuration or
 // credentials — those stay env-only via config.Secret (invariant 4).
 //
 // Passing the option twice keeps the last hook: one Moderator, one wrap.

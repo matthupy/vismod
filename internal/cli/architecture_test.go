@@ -15,10 +15,10 @@ import (
 )
 
 // TestCLIHasNoEvalImports is the dependency-direction assertion the generic
-// hook exists to make true. internal/cli is the composition root — the one
-// place adapters are wired — so if it ever names a capturing or replay type
-// the eval tooling becomes reachable from the shipped binary. The hook knows
-// only that a caller may wrap what buildModerator returned.
+// hook exists to make true. internal/cli is the root of the shipped binary:
+// everything it reaches, including the adapters internal/boot imports, ships.
+// So if anything it reaches names a capturing or replay type, the eval
+// tooling becomes reachable from the shipped binary. The hook knows only that a caller may wrap what buildModerator returned.
 //
 // The walk is over the module's own source (no toolchain subprocess), and it
 // is transitive: an eval package pulled in through internal/pipeline would
@@ -33,7 +33,7 @@ func TestCLIHasNoEvalImports(t *testing.T) {
 	}
 	pkgs := modulePackages(t, root, mod)
 
-	// BFS from the composition root over module-internal edges.
+	// BFS from the command tree over module-internal edges.
 	reached := map[string]bool{}
 	frontier := []string{mod + "/internal/cli"}
 	for len(frontier) > 0 {

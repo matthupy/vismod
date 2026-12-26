@@ -157,13 +157,11 @@ func serveIntake(cfg config.Config, q queue.Queue, bp *observe.Backpressure, sw 
 			ref = abs
 		}
 		j := queue.Job{
-			ID:             queue.JobID(fmt.Sprintf("job-%d", time.Now().UnixNano())),
-			Source:         moderation.Source{Kind: req.Kind, Ref: ref, MediaType: req.MediaType},
-			Workflows:      overrides.Workflows,
-			DedupThreshold: overrides.DedupThreshold,
-			Metadata:       overrides.Metadata,
-			SubmittedAt:    time.Now().UTC(),
+			ID:          queue.JobID(fmt.Sprintf("job-%d", time.Now().UnixNano())),
+			Source:      moderation.Source{Kind: req.Kind, Ref: ref, MediaType: req.MediaType},
+			SubmittedAt: time.Now().UTC(),
 		}
+		overrides.Apply(&j)
 		id, err := q.Enqueue(r.Context(), j)
 		// Identity comparison, not errors.Is: these are the queue's own
 		// sentinels returned unwrapped, and matching a wrapped variant

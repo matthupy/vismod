@@ -128,11 +128,9 @@ func runScan(ctx context.Context, out io.Writer, args []string, opts jobspec.Ove
 			Source: moderation.Source{
 				Kind: "file", Ref: abs, MediaType: jobspec.MediaTypeFor(abs),
 			},
-			Workflows:      opts.Workflows,
-			DedupThreshold: opts.DedupThreshold,
-			Metadata:       opts.Metadata,
-			SubmittedAt:    time.Now().UTC(),
+			SubmittedAt: time.Now().UTC(),
 		}
+		opts.Apply(&j)
 		env, disp, perr := stack.Pipeline.ProcessJob(ctx, j)
 		if disp != queue.Ack {
 			exit = 2

@@ -88,7 +88,7 @@ func TestNewFrameSourceIsBuilt(t *testing.T) {
 
 // TestValidateExtractionRejectsMissingBinary: boot validation is what keeps a
 // missing ffmpeg from becoming a per-job error on every video hours later.
-func TestValidateFrameBootRejectsMissingBinary(t *testing.T) {
+func TestValidateExtractionRejectsMissingBinary(t *testing.T) {
 	cfg := config.Config{FFmpeg: config.FFmpegConfig{
 		FFmpegPath:  filepath.Join(t.TempDir(), "no-such-ffmpeg"),
 		FFprobePath: filepath.Join(t.TempDir(), "no-such-ffprobe"),

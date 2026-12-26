@@ -35,7 +35,7 @@ func init() {
 }
 
 // TestOpenReleasesEverythingOnFailure fails the assembly at each step past
-// the adapter and asserts the resources opened BEFORE that step are
+// the adapter that can fail (the fetcher cannot today) and asserts the resources opened BEFORE that step are
 // released. A leaked audit handle is the one that bites: the operator fixes
 // the config, retries in-process, and two writers now share one hash chain.
 //
