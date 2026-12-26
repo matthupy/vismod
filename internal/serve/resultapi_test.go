@@ -1,4 +1,4 @@
-package cli
+package serve
 
 import (
 	"context"
@@ -399,7 +399,7 @@ func TestResultAPIBasicAuthMirrorsUI(t *testing.T) {
 	// A behavioral test cannot observe a timing-safe comparison, and a
 	// byte-by-byte == would pass every case above. The comparison itself
 	// is therefore asserted at the source, where it can regress.
-	src := repoFile(t, "internal/cli/resultapi.go")
+	src := repoFile(t, "internal/serve/resultapi.go")
 	for _, want := range []string{
 		"subtle.ConstantTimeCompare([]byte(u), []byte(a.user)) != 1",
 		"subtle.ConstantTimeCompare([]byte(p), []byte(a.pass)) != 1",

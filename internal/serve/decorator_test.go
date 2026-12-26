@@ -1,4 +1,4 @@
-package cli
+package serve
 
 import (
 	"context"
@@ -20,7 +20,7 @@ import (
 )
 
 // countingModerator stands in for the eval harness's capturing moderator
-// WITHOUT internal/cli knowing anything about it: it wraps whatever it is
+// WITHOUT this package knowing anything about it: it wraps whatever it is
 // handed, counts the calls it forwards, and forwards ModelVersion() the way
 // a capture wrapper has to (see observe.InstrumentModerator's godoc — a
 // swallowed optional interface fails silently).

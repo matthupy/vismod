@@ -34,6 +34,7 @@ configured sinks, recorded in the audit log, and only then acked.
 | `pkg/moderation/` | Public contract types (`Moderator`, `NormalizedResult`, `Verdict`) |
 | `internal/cli/` | Cobra command tree: flags, config loading, exit codes |
 | `internal/boot/` | Assembles the stack `scan` and `serve` both run on — the only place adapters are wired |
+| `internal/serve/` | The long-running worker: queue workers, HTTP intake, result readback |
 | `internal/jobspec/` | Per-job override rules shared by `scan` and `POST /jobs` |
 | `internal/config/` | Viper loader, thresholds, workflows, `ConfigHash` |
 | `internal/moderate/` | Adapter registry, rate limiter, retrying HTTP; `adapters/*` |

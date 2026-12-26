@@ -111,10 +111,11 @@ func newFrameSource(cfg config.Config, log *slog.Logger) frames.FrameSource {
 // ValidateExtraction is the §F.2 boot validation for the extraction path:
 // binaries present + every workflow passes the security guardrails.
 func ValidateExtraction(cfg config.Config) error {
-	if err := frames.ValidateBinaries(cfg.FFmpeg); err != nil {
-		return fmt.Errorf("boot validation: %w", err)
+	err := frames.ValidateBinaries(cfg.FFmpeg)
+	if err == nil {
+		err = frames.ValidateAll(cfg.FFmpeg)
 	}
-	if err := frames.ValidateAll(cfg.FFmpeg); err != nil {
+	if err != nil {
 		return fmt.Errorf("boot validation: %w", err)
 	}
 	return nil

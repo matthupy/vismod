@@ -1,40 +1,12 @@
-package cli
+package serve
 
 import (
-	"context"
 	"fmt"
 	"reflect"
 
 	"github.com/vismod/vismod/internal/boot"
-	"github.com/vismod/vismod/internal/config"
 	"github.com/vismod/vismod/pkg/moderation"
 )
-
-// Serve boots the worker stack and runs it until ctx is done, then drains.
-//
-// It is the entry point for a caller running the serve stack IN-PROCESS —
-// the eval harness, whose capture and replay wrappers sit on the
-// moderation.Moderator and therefore have nowhere to install themselves in a
-// separately launched `vismod serve`. Such a caller boots with
-// WithModeratorDecorator, submits over the intake HTTP surface, watches the
-// depth metrics, and cancels ctx to drain.
-//
-// Serve installs NO signal handler. Cancelling ctx is the caller's business,
-// and a library call that silently claimed SIGINT would fight the process
-// that owns it; the cobra path keeps that responsibility (see runServe).
-//
-// A boot failure is wrapped as "boot: …" so a caller can tell a stack that
-// never started from one that started and failed to drain — the two demand
-// different answers, and for the eval harness they are the difference
-// between a broken run and a scored one.
-func Serve(ctx context.Context, cfg config.Config, opts ...ServerOption) error {
-	s, err := newServer(cfg, opts...)
-	if err != nil {
-		return fmt.Errorf("boot: %w", err)
-	}
-	defer s.close()
-	return s.run(ctx)
-}
 
 // ServerOption configures an optional seam on the assembled server.
 //
@@ -58,12 +30,11 @@ type serverOptions struct {
 // wrap the Moderator buildModerator returned, before instrumentation and
 // before the pipeline is built around it.
 //
-// The hook type is deliberately GENERIC. internal/cli is the composition
-// root — the one place adapters are wired — and naming a concrete wrapper
-// here would invert the dependency: the composition root would import that
-// tooling, and code that has no business in the shipped binary would become
-// reachable from it. All this package knows is that a caller may wrap what
-// buildModerator returned. It wraps the single Moderator; it never permits
+// The hook type is deliberately GENERIC. This package is linked into the
+// shipped binary, so naming a concrete wrapper here would make tooling that
+// has no business in production reachable from it. All this package knows is
+// that a caller may wrap what buildModerator returned. It wraps the single
+// Moderator; it never permits
 // a second one (invariant 8), and it is not a route for configuration or
 // credentials — those stay env-only via config.Secret (invariant 4).
 //

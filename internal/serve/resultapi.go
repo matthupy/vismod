@@ -1,4 +1,4 @@
-package cli
+package serve
 
 import (
 	"container/list"

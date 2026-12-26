@@ -20,9 +20,10 @@ pkg/moderation/   public contract types (Moderator, NormalizedResult, Verdict)
 internal/boot/    assembles the stack scan and serve run on; the only place
                   adapters are wired
 internal/jobspec/ per-job override rules shared by scan and POST /jobs
-internal/cli/     cobra command tree.
-                  boot.go exports cli.Serve(ctx, cfg, opts...) for a caller
-                  running the serve stack in-process (the eval harness)
+internal/serve/   the long-running worker, HTTP intake and result readback;
+                  serve.Serve(ctx, cfg, opts...) also runs it in-process
+                  (the eval harness)
+internal/cli/     cobra command tree: flags, config loading, exit codes
 internal/config/  viper loader, thresholds, workflows, ConfigHash
 internal/moderate/  adapter registry, rate limiter, retrying HTTP; adapters/*
 internal/frames/  ffmpeg frame extraction, workflow guardrails, dHash dedup

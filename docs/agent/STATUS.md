@@ -8,16 +8,41 @@ nav_order: 20
 Current state of the work. Rewrite this at the end of every iteration.
 Keep it short — it is read cold at the start of the next one.
 
-**Updated:** 2026-08-21
+**Updated:** 2026-12-26
 
-## Most recent iteration: the in-process boot seam
+## Most recent iteration: boot and serve leave the command package
+
+Ticket #80. `internal/cli` is now only the cobra tree. Three packages came
+out of it:
+
+- `internal/serve` owns the worker, HTTP intake, result readback and the
+  moderator-decorator seam. `serve.Serve` is the entry point.
+- `internal/boot` owns the assembly `scan` and `serve` had each written out:
+  adapter, label check, decorator, audit log, sinks, fetcher, pipeline.
+  `Open` returns a `Stack`; `Close` is the one release path. Adapters are
+  blank-imported here.
+- `internal/jobspec` owns the per-job override rules both entrances apply.
+
+The ticket asked for `internal/serve` alone. The assembly went one level
+lower because `scan` needs it too, and importing the worker to run a
+one-shot scan would drag the HTTP listeners and the queue in with it.
+
+`devFakeModerator` is gone: it answered "allow" to everything when no adapter
+was registered, which stops being unreachable once boot is importable.
+
+`govulncheck` reports advisories in grpc v1.83.0 and the Go 1.26.6 standard
+library. They are on `main` too and are not addressed here.
+
+## Previous iteration: the in-process boot seam
+
+Paths below are updated for the move to `internal/serve`.
 
 Ticket 8. The eval harness's capture and replay wrappers sit on the
 `moderation.Moderator`, so the eval binary has to run the serve stack
 in-process — a separately launched `vismod serve` offers nowhere to install
 such a wrapper, and billed vendor calls are then uncountable from outside the
-process. New `internal/cli/boot.go` is that one seam in shipped code:
-`cli.Serve(ctx, cfg, cli.WithModeratorDecorator(fn))`.
+process. `internal/serve` is that one seam in shipped code:
+`serve.Serve(ctx, cfg, serve.WithModeratorDecorator(fn))`.
 
 The hook landed unusable at first. `newServer` and the option were both
 unexported, so `cmd/vismod-eval` and `internal/eval` — the callers the ticket
@@ -60,8 +85,8 @@ all — it is part of `moderation.Moderator`, so every decorator has it and none
 can be asserted for; a decorator that implements it without forwarding leaks
 the adapter, and that stays a documented contract.
 
-The hook's type is deliberately generic. `internal/cli` is the composition
-root, so typing it to a concrete capturing moderator or branching on an
+The hook's type is deliberately generic. `internal/serve` is linked into the
+shipped binary, so typing it to a concrete capturing moderator or branching on an
 `evalMode` flag would invert the dependency and make eval tooling reachable
 from the shipped image. `TestCLIHasNoEvalImports` walks the module's own
 import graph out of `internal/cli` and fails on any eval/capture/replay
@@ -70,7 +95,7 @@ command tree gains no subcommand and no flag. `vismod serve` has no new flag,
 no new config key, and nothing new reaching an envelope, a log, or an audit
 record.
 
-Worth knowing about the tests: `boot_external_test.go` is `package cli_test`
+Worth knowing about the tests: `external_test.go` is `package serve_test`
 deliberately, because an in-package test cannot prove reachability — it sees
 unexported identifiers and would have passed against the broken version.
 `TestVismodCommandSurfaceUnchanged` now visits the `FlagSet` instead of
@@ -246,7 +271,7 @@ defect; recorded in `docs/agent/UNVERIFIED.md`.
 Latest: configurable output sinks. `output.sinks` (`config.example.yaml`)
 replaces the fixed stdout-only JSONL writer with any combination of
 `stdout`, `file`, and `webhook` entries, selected at boot by
-`internal/cli.buildSinks`. `config.OutputConfig.Defaults()` seeds one
+`internal/boot.buildSinks`. `config.OutputConfig.Defaults()` seeds one
 `{type: stdout}` entry, so an absent `output` block is byte-identical to
 every earlier release. `validateOutput` fails closed: a present-but-empty
 `sinks` list refuses to boot (viper preserves `output.sinks: []` as a
@@ -416,7 +441,7 @@ order, a failed frame holding `null`; no provider response at all means an
 empty digest. No schema bump — envelope serialization is byte-identical.
 
 Then PR #76 (issue #72): reading a job's state and result back over HTTP,
-`intake.result_api`, OFF by default. `resultStore` in `internal/cli` is a
+`intake.result_api`, OFF by default. `resultStore` in `internal/serve` is a
 bounded LRU + TTL map written from the worker and intake handlers and read
 from every request. It is PER-PROCESS, so under `queue.driver: redis` with
 more than one replica a `GET` can land on a replica that never processed the

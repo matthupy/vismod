@@ -1,8 +1,8 @@
-package cli_test
+package serve_test
 
-// This file is package cli_test — an EXTERNAL test package — on purpose, and
+// This file is package serve_test — an EXTERNAL test package — on purpose, and
 // that is the whole assertion. Every other test of the seam lives in package
-// cli and can therefore reach unexported identifiers, which is exactly how a
+// serve and can therefore reach unexported identifiers, which is exactly how a
 // seam can pass its entire suite while remaining unusable by the one caller
 // it was built for: cmd/vismod-eval and internal/eval are different packages,
 // and an unexported hook is invisible to them.
@@ -19,15 +19,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vismod/vismod/internal/cli"
 	"github.com/vismod/vismod/internal/config"
+	"github.com/vismod/vismod/internal/serve"
 	"github.com/vismod/vismod/pkg/moderation"
 )
 
 // externalConfig builds a runnable config the way an out-of-package caller
 // has to: from the exported config API alone. It cannot reach serveConfig,
-// which is the point. The "cli-test" adapter is registered by an in-package
-// test init, and in-package and external test files share one test binary.
+// which is the point. The "cli-test" adapter is registered by moderatetest,
+// which an in-package test file imports; both share one test binary.
 func externalConfig(t *testing.T) config.Config {
 	t.Helper()
 	c := config.Defaults()
@@ -73,23 +73,23 @@ func (e externalDecorator) AnalyzeImage(ctx context.Context, img moderation.Imag
 // package boots the serve stack with its own decorator installed, and the
 // hook actually runs. Without the export this test cannot be written at all,
 // which was the defect — the seam satisfied every acceptance criterion inside
-// package cli while being unreachable from cmd/vismod-eval.
+// package serve while being unreachable from cmd/vismod-eval.
 //
 // ctx is cancelled up front: this asserts reachability and hook application,
-// not the run loop, which serve_run_test.go already covers.
+// not the run loop, which serve_test.go already covers.
 func TestServeIsUsableFromAnotherPackage(t *testing.T) {
 	var applied, calls atomic.Int64
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := cli.Serve(ctx, externalConfig(t), cli.WithModeratorDecorator(
+	err := serve.Serve(ctx, externalConfig(t), serve.WithModeratorDecorator(
 		func(m moderation.Moderator) moderation.Moderator {
 			applied.Add(1)
 			return externalDecorator{inner: m, calls: &calls}
 		}))
 	if err != nil {
-		t.Fatalf("cli.Serve from an external package: %v", err)
+		t.Fatalf("serve.Serve from an external package: %v", err)
 	}
 	if got := applied.Load(); got != 1 {
 		t.Errorf("decorator applied %d times, want exactly 1: an external caller could not install its wrapper", got)
@@ -101,7 +101,7 @@ func TestServeIsUsableFromAnotherPackage(t *testing.T) {
 // eval harness that is the difference between a broken run and a scored one,
 // so the boot arm is wrapped "boot: …" and the run arm is not.
 func TestServeBootFailureIsDistinguishable(t *testing.T) {
-	err := cli.Serve(t.Context(), externalConfig(t), cli.WithModeratorDecorator(
+	err := serve.Serve(t.Context(), externalConfig(t), serve.WithModeratorDecorator(
 		func(moderation.Moderator) moderation.Moderator { return nil }))
 	if err == nil {
 		t.Fatal("Serve returned nil with a decorator that hands back no moderator")
