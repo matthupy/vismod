@@ -30,8 +30,8 @@ one-shot scan would drag the HTTP listeners and the queue in with it.
 `devFakeModerator` is gone: it answered "allow" to everything when no adapter
 was registered, which stops being unreachable once boot is importable.
 
-`govulncheck` reports advisories in grpc v1.83.0 and the Go 1.26.6 standard
-library. They are on `main` too and are not addressed here.
+`govulncheck` reported 20 advisories, all of them on `main` too. The same PR
+clears them: Go 1.26.12, x/net v0.64.0, otel/trace v1.47.0, grpc v1.83.1.
 
 PR #79 merges without conflicts but needs one follow-up: its
 `TestCSVMediaTypeInferenceMatchesIntake` reads `videoExts` out of
