@@ -1,23 +1,26 @@
-package cli
+package serve
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/vismod/vismod/internal/boot"
 	"github.com/vismod/vismod/internal/config"
 	"github.com/vismod/vismod/internal/moderate"
+	"github.com/vismod/vismod/internal/moderate/moderatetest"
 	"github.com/vismod/vismod/internal/observe"
 	"github.com/vismod/vismod/internal/queue"
 	"github.com/vismod/vismod/pkg/moderation"
 )
 
 // countingModerator stands in for the eval harness's capturing moderator
-// WITHOUT internal/cli knowing anything about it: it wraps whatever it is
+// WITHOUT this package knowing anything about it: it wraps whatever it is
 // handed, counts the calls it forwards, and forwards ModelVersion() the way
 // a capture wrapper has to (see observe.InstrumentModerator's godoc — a
 // swallowed optional interface fails silently).
@@ -29,7 +32,7 @@ type countingModerator struct {
 func (c countingModerator) Name() string                  { return c.inner.Name() }
 func (c countingModerator) Capabilities() moderation.Caps { return c.inner.Capabilities() }
 func (c countingModerator) Close() error                  { return c.inner.Close() }
-func (c countingModerator) ModelVersion() string          { return modelVersion(c.inner) }
+func (c countingModerator) ModelVersion() string          { return boot.ModelVersion(c.inner) }
 
 func (c countingModerator) AnalyzeImage(ctx context.Context, img moderation.Image) (moderation.NormalizedResult, error) {
 	c.calls.Add(1)
@@ -109,7 +112,7 @@ func TestNewServerAppliesModeratorDecorator(t *testing.T) {
 	}
 	// Before buildPipeline: everything the pipeline analyzes must route
 	// through the decorator, or a capture sees nothing.
-	if _, err := s.pipeline.Moderator.AnalyzeImage(t.Context(), moderation.Image{Bytes: []byte("OK"), MIME: "image/jpeg"}); err != nil {
+	if _, err := s.stack.Pipeline.Moderator.AnalyzeImage(t.Context(), moderation.Image{Bytes: []byte("OK"), MIME: "image/jpeg"}); err != nil {
 		t.Fatalf("AnalyzeImage through the pipeline's moderator: %v", err)
 	}
 	if got := analyzed.Load(); got != 1 {
@@ -131,18 +134,24 @@ func TestServeWiringUnchangedWithoutDecorator(t *testing.T) {
 	defer s.close()
 
 	want := observe.InstrumentModerator(scriptedModerator{}, observe.NewMetrics())
-	if got, wantT := fmt.Sprintf("%T", s.mod), fmt.Sprintf("%T", want); got != wantT {
+	if got, wantT := fmt.Sprintf("%T", s.stack.Moderator), fmt.Sprintf("%T", want); got != wantT {
 		t.Errorf("serve's moderator is %s, want %s: an unrequested layer is wrapping the adapter", got, wantT)
 	}
-	if got, wantT := fmt.Sprintf("%T", s.pipeline.Moderator), fmt.Sprintf("%T", want); got != wantT {
+	if got, wantT := fmt.Sprintf("%T", s.stack.Pipeline.Moderator), fmt.Sprintf("%T", want); got != wantT {
 		t.Errorf("the pipeline's moderator is %s, want %s", got, wantT)
 	}
-	ref := buildPipeline(c, want, nil, nil, nil, testLogger())
-	if s.pipeline.ModelID != ref.ModelID {
-		t.Errorf("ModelIdentity = %+v, want %+v: envelopes would stop being comparable across versions", s.pipeline.ModelID, ref.ModelID)
+	// The uninstrumented stack is what `vismod scan` runs on, so this also
+	// holds the two commands to one ModelIdentity.
+	ref, err := boot.Open(moderatetest.Config(), boot.Options{Stdout: io.Discard, Log: testLogger()})
+	if err != nil {
+		t.Fatalf("boot.Open: %v", err)
 	}
-	if s.pipeline.ModelID.ModelVersion != "cli-test-v1" {
-		t.Errorf("model_version = %q, want the adapter's own version", s.pipeline.ModelID.ModelVersion)
+	defer ref.Close()
+	if s.stack.Pipeline.ModelID != ref.Pipeline.ModelID {
+		t.Errorf("ModelIdentity = %+v, want %+v: envelopes would stop being comparable across versions", s.stack.Pipeline.ModelID, ref.Pipeline.ModelID)
+	}
+	if s.stack.Pipeline.ModelID.ModelVersion != "cli-test-v1" {
+		t.Errorf("model_version = %q, want the adapter's own version", s.stack.Pipeline.ModelID.ModelVersion)
 	}
 }
 
@@ -266,7 +275,7 @@ func TestNilDecoratorResultIsBootError(t *testing.T) {
 		{"hook is nil", nil},
 		// A typed nil pointer produces a NON-nil interface, so `wrapped ==
 		// nil` is false and the worker would panic on the first job it had
-		// already accepted — the trap wire.go's newFetcher guards for
+		// already accepted — the trap internal/boot's newFetcher guards for
 		// fetch.New, arriving here from caller code instead.
 		{"hook returns a typed nil", func(moderation.Moderator) moderation.Moderator {
 			return (*nilPointerModerator)(nil)
@@ -318,7 +327,7 @@ func (videoNativeModerator) AnalyzeVideo(context.Context, moderation.Source) (mo
 
 // nilPointerModerator exists to be returned as a TYPED nil. A hook that
 // returns (*nilPointerModerator)(nil) hands back a non-nil interface holding
-// a nil pointer, so `wrapped == nil` is false — the same trap wire.go's
+// a nil pointer, so `wrapped == nil` is false — the same trap internal/boot's
 // newFetcher guards for fetch.New, arriving here from CALLER code rather
 // than from a constructor this repo controls.
 type nilPointerModerator struct{}

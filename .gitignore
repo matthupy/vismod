@@ -3,6 +3,8 @@
 *.exe~
 /dist/
 *.test
+/coverage
+/cover
 coverage.out
 /audit.log
 /results.jsonl

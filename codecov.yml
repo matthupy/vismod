@@ -49,6 +49,7 @@ ignore:
   - "cmd/vismod/main.go"          # thin main, no logic
   - "**/*_test.go"
   - "internal/moderate/adapters/golden/**"   # test helper
+  - "internal/moderate/moderatetest/**"     # test helper
 
 # Deliberate: no per-package flags, and nothing here blocks a merge.
 #

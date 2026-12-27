@@ -245,7 +245,7 @@ func TestProviderThresholdValidation(t *testing.T) {
 // `null`, and `flag_at: null` — every one loses the key). Hence the
 // explicit unarmed_labels list, which viper does carry. Load folds each
 // name in as a keyed entry with no boundaries, so the boot-time
-// completeness check in internal/cli sees a KEY and config_hash covers the
+// completeness check in internal/boot sees a KEY and config_hash covers the
 // decision.
 func TestUnarmedLabelsLoad(t *testing.T) {
 	dir := t.TempDir()

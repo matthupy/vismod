@@ -127,8 +127,13 @@ go build ./... && go vet ./... && go test ./...
 cmd/vismod/            thin main -> internal/cli
 pkg/moderation/        PUBLIC contract types (no internal deps): Moderator,
                        NormalizedResult, Category, ScoreOrigin, Verdict
-internal/cli/          cobra composition root; the ONLY place adapters are
-                       blank-imported; wire.go assembles the pipeline
+internal/cli/          cobra command tree: flags, config loading, exit codes
+internal/boot/         assembles the stack scan and serve both run on, in the
+                       one safe order; the ONLY place adapters are
+                       blank-imported (adapters.go)
+internal/serve/        the long-running worker: Serve, HTTP intake, result
+                       readback, moderator-decorator seam
+internal/jobspec/      per-job override rules shared by scan and POST /jobs
 internal/config/       viper loader, thresholds, DefaultWorkflows(), ConfigHash
 internal/moderate/     adapter registry + shared Limiter + retrying DoJSON
 internal/moderate/adapters/{microsoft,google,hive,shieldgemma}/
@@ -189,7 +194,7 @@ Job flow specifics that trip people up:
    `func New(cfg moderate.AdapterConfig) (moderation.Moderator, error)`
    and `moderate.Register("<name>", New)` in `init()`. Fail fast on
    missing credentials (construction IS boot validation).
-2. Blank import in `internal/cli/root.go` — the only wiring point; the
+2. Blank import in `internal/boot/adapters.go` — the only wiring point; the
    registry never imports adapters.
 3. Normalize into `pkg/moderation`: tag every score with the right
    `ScoreOrigin`; unknown → nil never 0; unmapped provider labels →
@@ -248,17 +253,17 @@ import needs justification.
   `queue.Job.Source.Ref` still holds the FULL url — the fetcher needs it
   — so anything that records `j.Source.Ref` for a url job publishes a
   presigned URL's query string. That was a real bug in `serve.go`'s
-  worker handler (the operator-UI job feed); `serve_run_test.go` guards
+  worker handler (the operator-UI job feed); `internal/serve/serve_test.go` guards
   it.
-- **`fetch.New` returns a typed nil when `allow_hosts` is empty, and
-  `cli.newFetcher` must convert it to an untyped nil.** Returning the
-  `*fetch.Fetcher` nil directly gives `pipeline.Fetcher` a non-nil
+- **`boot.newFetcher` must never pass on a typed nil `*fetch.Fetcher`.**
+  `fetch.New` does not return one today (an empty `allow_hosts` permits any
+  public host), but if it ever did, returning it directly would give `pipeline.Fetcher` a non-nil
   interface holding a nil pointer, so the `p.Fetcher == nil` guard is
   false and a url job panics instead of producing `verdict:"error"`.
-  `wire.go` has an explicit `if f == nil { return nil, nil }` for this;
+  `assemble.go` has an explicit `if f == nil { return nil, nil }` for this;
   do not "simplify" it away.
-- **The in-process boot seam lives in `internal/cli/boot.go`.**
-  `cli.Serve(ctx, cfg, cli.WithModeratorDecorator(fn))` is the exported
+- **The in-process boot seam lives in `internal/serve`.**
+  `serve.Serve(ctx, cfg, serve.WithModeratorDecorator(fn))` is the exported
   entry point for a caller running the serve stack in-process — the eval
   harness, whose capture/replay wrappers sit on the `moderation.Moderator`
   and have nowhere to install themselves in a separately launched `vismod
@@ -266,7 +271,8 @@ import needs justification.
   moderation.Moderator` and nothing more: naming a concrete capturing type
   here would make the eval binary reachable from the production image.
   Three placement rules, each with a test that fails when it moves — the
-  hook runs BEFORE `observe.InstrumentModerator` and `buildPipeline`
+  hook runs (from `boot.Open`) BEFORE `observe.InstrumentModerator` and
+  `buildPipeline`
   (outside them, a capture counts the wrapper and the pipeline analyzes
   through the undecorated moderator) and AFTER `validateProviderLabelBoot`
   (a boot check reading an optional interface off a wrapper is a check that
@@ -283,7 +289,7 @@ import needs justification.
   `Caps` kills the video branch even with `AnalyzeVideo()` forwarded (it
   gates on both) and drops the oversize pre-flight. Embedding
   `moderation.Moderator` forwards all three by construction — do not
-  override one without forwarding. Rationale in `boot.go`'s godoc; guards
+  override one without forwarding. Rationale in `decorator.go`'s godoc; guards
   pinned by
   `internal/cli/architecture_test.go` and the decorator tests.
 - **The address policy is chosen from the hostname, before resolution.**
@@ -318,7 +324,7 @@ import needs justification.
   no per-predicate check can catch the real hazard: if EVERY sink is
   predicated, an envelope matching none of them is emitted nowhere, and a
   rule that is syntactically perfect and simply never matches passes every
-  static check. `config.validateOutput` and `cli.buildSinks` therefore
+  static check. `config.validateOutput` and `boot.buildSinks` therefore
   both require at least one sink with `Predicate.IsEmpty()`, overridable
   only by `output.allow_unrouted`. Do not add an expression language here
   — the moment a predicate needs a parser, that boot-time guarantee is

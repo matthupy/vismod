@@ -17,9 +17,13 @@ yields `verdict: "error"` and human review — never a silent `allow`.
 ```
 cmd/vismod/       thin main
 pkg/moderation/   public contract types (Moderator, NormalizedResult, Verdict)
-internal/cli/     cobra composition root; the only place adapters are wired.
-                  boot.go exports cli.Serve(ctx, cfg, opts...) for a caller
-                  running the serve stack in-process (the eval harness)
+internal/boot/    assembles the stack scan and serve run on; the only place
+                  adapters are wired
+internal/jobspec/ per-job override rules shared by scan and POST /jobs
+internal/serve/   the long-running worker, HTTP intake and result readback;
+                  serve.Serve(ctx, cfg, opts...) also runs it in-process
+                  (the eval harness)
+internal/cli/     cobra command tree: flags, config loading, exit codes
 internal/config/  viper loader, thresholds, workflows, ConfigHash
 internal/moderate/  adapter registry, rate limiter, retrying HTTP; adapters/*
 internal/frames/  ffmpeg frame extraction, workflow guardrails, dHash dedup

@@ -76,7 +76,7 @@ The per-case boot cost is real only because of limit (1) above.
   `vismod serve`. Otherwise there is no seam to install the decorator and
   `billed_calls` is uncountable. D4 is preserved by making the seam a generic
   `func(moderation.Moderator) moderation.Moderator` hook on the existing
-  `cli.newServer` split — `internal/cli` never names the replay type.
+  `serve.newServer` split — `internal/serve` never names the replay type.
 - **Completion detection is new work `scan` would not have needed.**
   `ProcessJob` returns inline; `POST /jobs` does not. Waiting for N lines in
   the results file never terminates, because a dead-lettered job produces **no
@@ -496,7 +496,7 @@ the `moderation.Moderator`. So the eval binary has to run the serve stack
 launched `vismod serve`, and `billed_calls` would be uncountable from outside.
 
 That needs one seam in production code. `runServe` is already split into
-`cli.newServer(cfg) (*server, error)` (boot wiring) and `(*server).run(ctx)`
+`serve.newServer(cfg) (*server, error)` (boot wiring) and `(*server).run(ctx)`
 (the blocking loop), so the seam is an optional hook on `newServer`.
 
 D4 is preserved by keeping the hook **generic**: a
@@ -523,7 +523,7 @@ where the signal handler is installed relative to boot.
 **Acceptance criteria**
 
 Positive
-- [ ] `cli.newServer` accepts an optional
+- [ ] `serve.newServer` accepts an optional
       `func(moderation.Moderator) moderation.Moderator`; when supplied it is
       applied to the moderator `buildModerator` returned, before instrumentation
       and before `buildPipeline`.
@@ -560,7 +560,7 @@ Done gate
 - [ ] Done gate as ticket 1.
 - [ ] `AGENTS.md` records the seam and why it is generic.
 
-**Files likely touched.** `internal/cli/serve.go`, `internal/cli/serve_test.go`,
+**Files likely touched.** `internal/serve/serve.go`, `internal/serve/serve_test.go`,
 `AGENTS.md`.
 
 **Depends on.** Nothing. (Can land before or alongside 1–3.)

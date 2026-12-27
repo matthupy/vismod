@@ -315,7 +315,7 @@ status for each.
 
 ## The result readback store has never run under `-race`, or on Redis
 
-`intake.result_api` (issue #72) adds `resultStore` in `internal/cli`: a
+`intake.result_api` (issue #72) adds `resultStore` in `internal/serve`: a
 bounded LRU + TTL map written from the worker handler and from the intake
 handler, and read from every HTTP request. In a running `serve` that is
 `queue.workers` goroutines plus the intake goroutine plus one goroutine
@@ -327,10 +327,10 @@ with `-race requires cgo`. The concurrent exercise it did get is
 jobs, interleaving all three transitions with reads against a store
 deliberately smaller than the job count), looped `go test -run
 TestResultStoreUnderConcurrentTransitionsAndReads -count=20
-./internal/cli/`, which passed but cannot detect a data race the way
+./internal/serve/`, which passed but cannot detect a data race the way
 `-race` can.
 
-**Proves it:** `go test -race ./internal/cli/` on a machine with a C
+**Proves it:** `go test -race ./internal/serve/` on a machine with a C
 toolchain. CI is the gate.
 
 Two behavioral claims written into `SECURITY.md` and `docs/rest-api.md`
@@ -370,19 +370,19 @@ once before any worker starts — but the decorator itself is CALLER code
 wrapping the one Moderator every worker goroutine then calls concurrently, so
 a decorator's own state is exactly the thing this repo cannot check here.
 
-**Proves it:** a green `go test -race ./internal/cli/` in CI, and — once a
+**Proves it:** a green `go test -race ./internal/serve/` in CI, and — once a
 real decorator exists (ticket 9) — a `-race` run with that decorator
 installed under concurrent workers, since the seam's race surface belongs to
 the wrapper, not to the option struct.
 
 ## The eval harness has never booted through the seam
 
-**Claimed:** `cli.Serve(ctx, cfg, cli.WithModeratorDecorator(fn))` is
+**Claimed:** `serve.Serve(ctx, cfg, serve.WithModeratorDecorator(fn))` is
 reachable and usable by `cmd/vismod-eval` and `internal/eval` — the callers
 ticket 8 exists to serve — and a capture wrapper installed through it sees
 every adapter call the pipeline makes.
 
-**Actually tested:** `boot_external_test.go` (`package cli_test`) boots the
+**Actually tested:** `external_test.go` (`package serve_test`) boots the
 stack from outside the package with its own forwarding decorator and asserts
 the hook ran, which proves REACHABILITY and nothing beyond it. Neither
 `cmd/vismod-eval` nor `internal/eval` exists yet, so no capture or replay
@@ -394,6 +394,6 @@ when they do.
 
 **Proves it:** ticket 9
 (`docs/superpowers/plans/2026-08-16-eval-harness-breakdown.md`) — a whole
-corpus run through `cli.Serve` with a real capture wrapper installed, showing
+corpus run through `serve.Serve` with a real capture wrapper installed, showing
 one billed vendor call per corpus case on the capture pass and zero on the
 replay pass.

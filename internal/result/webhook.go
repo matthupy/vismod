@@ -38,7 +38,7 @@ type WebhookOptions struct {
 	Logger *slog.Logger
 
 	// Name is the OPERATOR-FACING label for this sink, and the ONLY thing
-	// that identifies it in logs. cli.buildSinks sets it to the sink's
+	// that identifies it in logs. boot.buildSinks sets it to the sink's
 	// position in output.sinks ("webhook[1]"), which is what an operator
 	// can map back to their config.
 	//

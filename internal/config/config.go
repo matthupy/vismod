@@ -80,7 +80,7 @@ type ProviderThresholds struct {
 	Labels Thresholds `mapstructure:"labels"`
 	// UnarmedLabels names labels that are DELIBERATELY left with no
 	// boundaries. It exists because an adapter that declares its own label
-	// set (see internal/cli.validateProviderLabelBoot) refuses to boot when
+	// set (see internal/boot.validateProviderLabelBoot) refuses to boot when
 	// a declared label has no key here — and "keyed but unarmed" cannot be
 	// written under Labels at all: viper drops a yaml key whose value has no
 	// scalar leaf, so `some_label: {}`, `some_label:` and

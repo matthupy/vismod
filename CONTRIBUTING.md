@@ -42,7 +42,7 @@ Keep `main` green: land features with their tests as one coherent unit.
    - unmapped provider labels go to `OTHER` with `ProviderLabel`
      preserved — never drop a signal;
    - `Raw` must be sanitized: no free text, OCR, captions, media bytes.
-4. Add a blank import in `internal/cli/root.go` (the only wiring point;
+4. Add a blank import in `internal/boot/adapters.go` (the only wiring point;
    the registry never imports adapters).
 5. Ship golden tests: raw fixture JSON → `NormalizedResult` →
    `testdata/*.golden`, plus retry/terminal classification tests via

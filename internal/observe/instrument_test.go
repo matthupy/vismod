@@ -39,8 +39,8 @@ func (videoVersionedFake) AnalyzeVideo(context.Context, moderation.Source) (mode
 	return moderation.NormalizedResult{}, nil
 }
 
-// These assert against modelVersioner, the same optional interface the cli
-// composition root type-asserts to stamp ModelIdentity. Under the serve
+// These assert against modelVersioner, the same optional interface
+// internal/boot type-asserts to stamp ModelIdentity. Under the serve
 // wiring order the Moderator is instrumented BEFORE the pipeline is built, so
 // a wrapper that swallows this reports "unversioned" and computes config_hash
 // over that string, making serve envelopes incomparable with scan envelopes

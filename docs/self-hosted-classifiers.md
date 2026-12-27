@@ -215,14 +215,13 @@ rejects any declared label that has no key in
     an unarmed label does **not** satisfy override mode's "at least one
     armed label" rule.
 - **It cannot live in `config.Load`.** `Load` runs before the adapter
-  exists — `wire.go:26` builds the Moderator *from* the loaded config.
-  The check belongs in a separate boot step alongside
-  `validateFrameBoot`, run after `buildModerator`. `cfg.ProviderThresholds`
+  exists — `boot.buildModerator` builds the Moderator *from* the loaded config.
+  The check belongs in a separate boot step, run after
+  `buildModerator`. `cfg.ProviderThresholds`
   survives `Merge` intact, so the mode and the operator's original keys
   are both still available there.
 - The label set should be exposed by an **optional interface**
-  type-asserted in `internal/cli`, exactly like `modelVersioner`
-  (`wire.go:106-115`) — not by widening `moderation.Moderator`, and not
+  type-asserted in `internal/boot`, exactly like `ModelVersioner` — not by widening `moderation.Moderator`, and not
   by reusing `Caps.Categories`, which holds canonical categories rather
   than provider labels.
 - **Negative heads:** the declaration is every label the adapter can

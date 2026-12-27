@@ -16,7 +16,7 @@ var adaptersCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		names := moderate.Registered()
 		if len(names) == 0 {
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "no adapters registered (M0 skeleton)")
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "no adapters registered")
 			return nil
 		}
 		for _, name := range names {

@@ -10,7 +10,7 @@ import (
 )
 
 // TestPredicateIsEmpty pins the boot-time fail-safe hook. config.
-// validateOutput and cli.buildSinks use IsEmpty to prove at least one sink
+// validateOutput and boot.buildSinks use IsEmpty to prove at least one sink
 // is unconditional, so a predicate that constrains ANY group must report
 // false — a false "empty" would let a fully-predicated sink set pass boot
 // and route some envelopes nowhere.

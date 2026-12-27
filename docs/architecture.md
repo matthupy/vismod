@@ -32,7 +32,10 @@ configured sinks, recorded in the audit log, and only then acked.
 |---|---|
 | `cmd/vismod/` | Thin `main`, no logic |
 | `pkg/moderation/` | Public contract types (`Moderator`, `NormalizedResult`, `Verdict`) |
-| `internal/cli/` | Cobra composition root — the only place adapters are wired |
+| `internal/cli/` | Cobra command tree: flags, config loading, exit codes |
+| `internal/boot/` | Assembles the stack `scan` and `serve` both run on — the only place adapters are wired |
+| `internal/serve/` | The long-running worker: queue workers, HTTP intake, result readback |
+| `internal/jobspec/` | Per-job override rules shared by `scan` and `POST /jobs` |
 | `internal/config/` | Viper loader, thresholds, workflows, `ConfigHash` |
 | `internal/moderate/` | Adapter registry, rate limiter, retrying HTTP; `adapters/*` |
 | `internal/frames/` | ffmpeg extraction, workflow guardrails, dHash dedup |
@@ -56,7 +59,7 @@ models means running two deployments.
 
 Adding a vendor is one adapter package plus golden tests, with zero
 pipeline changes; the registry never imports adapters, so the single
-wiring point is a blank import in `internal/cli/root.go`. See
+wiring point is a blank import in `internal/boot/adapters.go`. See
 [CONTRIBUTING.md](https://github.com/matthupy/vismod/blob/main/CONTRIBUTING.md).
 
 ## Video → frames

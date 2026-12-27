@@ -1,39 +1,12 @@
-package cli
+package serve
 
 import (
-	"context"
 	"fmt"
 	"reflect"
 
-	"github.com/vismod/vismod/internal/config"
+	"github.com/vismod/vismod/internal/boot"
 	"github.com/vismod/vismod/pkg/moderation"
 )
-
-// Serve boots the worker stack and runs it until ctx is done, then drains.
-//
-// It is the entry point for a caller running the serve stack IN-PROCESS —
-// the eval harness, whose capture and replay wrappers sit on the
-// moderation.Moderator and therefore have nowhere to install themselves in a
-// separately launched `vismod serve`. Such a caller boots with
-// WithModeratorDecorator, submits over the intake HTTP surface, watches the
-// depth metrics, and cancels ctx to drain.
-//
-// Serve installs NO signal handler. Cancelling ctx is the caller's business,
-// and a library call that silently claimed SIGINT would fight the process
-// that owns it; the cobra path keeps that responsibility (see runServe).
-//
-// A boot failure is wrapped as "boot: …" so a caller can tell a stack that
-// never started from one that started and failed to drain — the two demand
-// different answers, and for the eval harness they are the difference
-// between a broken run and a scored one.
-func Serve(ctx context.Context, cfg config.Config, opts ...ServerOption) error {
-	s, err := newServer(cfg, opts...)
-	if err != nil {
-		return fmt.Errorf("boot: %w", err)
-	}
-	defer s.close()
-	return s.run(ctx)
-}
 
 // ServerOption configures an optional seam on the assembled server.
 //
@@ -54,16 +27,14 @@ type serverOptions struct {
 }
 
 // WithModeratorDecorator lets a caller that builds the server IN-PROCESS
-// wrap the Moderator buildModerator returned, before instrumentation and
+// wrap the Moderator internal/boot built, before instrumentation and
 // before the pipeline is built around it.
 //
-// The hook type is deliberately GENERIC. internal/cli is the composition
-// root — the one place adapters are wired — and naming a concrete wrapper
-// here would invert the dependency: the composition root would import that
-// tooling, and code that has no business in the shipped binary would become
-// reachable from it. All this package knows is that a caller may wrap what
-// buildModerator returned. It wraps the single Moderator; it never permits
-// a second one (invariant 8), and it is not a route for configuration or
+// The hook type is deliberately GENERIC. This package is linked into the
+// shipped binary, so naming a concrete wrapper here would make tooling that
+// has no business in production reachable from it. All this package knows is
+// that a caller may wrap what boot built. It wraps the single Moderator; it
+// never permits a second one (invariant 8), and it is not a route for configuration or
 // credentials — those stay env-only via config.Secret (invariant 4).
 //
 // Passing the option twice keeps the last hook: one Moderator, one wrap.
@@ -129,15 +100,15 @@ func applyModeratorDecorator(mod moderation.Moderator, fn func(moderation.Modera
 	if fn == nil {
 		return nil, fmt.Errorf("moderator decorator: the hook is nil")
 	}
-	_, wasVersioned := mod.(modelVersioner)
+	_, wasVersioned := mod.(boot.ModelVersioner)
 	_, wasVideo := mod.(moderation.VideoModerator)
 
 	wrapped := fn(mod)
 	if isNilModerator(wrapped) {
 		return nil, fmt.Errorf("moderator decorator: the hook returned nil, leaving nothing to score the jobs this worker would accept")
 	}
-	if _, ok := wrapped.(modelVersioner); wasVersioned && !ok {
-		return nil, fmt.Errorf("moderator decorator: the hook dropped ModelVersion(); every envelope and audit record would stamp model_version %q and hash the config over that string", unversionedModel)
+	if _, ok := wrapped.(boot.ModelVersioner); wasVersioned && !ok {
+		return nil, fmt.Errorf("moderator decorator: the hook dropped ModelVersion(); every envelope and audit record would stamp model_version %q and hash the config over that string", boot.UnversionedModel)
 	}
 	if _, ok := wrapped.(moderation.VideoModerator); wasVideo && !ok {
 		return nil, fmt.Errorf("moderator decorator: the hook dropped AnalyzeVideo(); video jobs would fall back to frame extraction against a provider that analyzes video natively")
@@ -149,7 +120,7 @@ func applyModeratorDecorator(mod moderation.Moderator, fn func(moderation.Modera
 // typed-nil case a plain `m == nil` misses: a hook returning a nil *T hands
 // back a non-nil interface holding a nil pointer, so the guard above would
 // pass and the worker would panic on the first job it had already accepted.
-// wire.go's newFetcher guards the same trap for fetch.New; there the source
+// internal/boot's newFetcher guards the same trap for fetch.New; there the source
 // is a constructor this repo controls, so an untyped-nil check is enough.
 // Here the source is caller code, so the check has to look through the
 // interface.
